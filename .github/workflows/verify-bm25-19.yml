@@ -1,0 +1,38 @@
+name: Verify BM25 newline regression
+on:
+  push:
+    branches: [verify/bm25-19-linux]
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Verify pinned LadybugDB
+        run: scripts/fetch-lbug.sh
+      - name: Test the proposed patch
+        run: |
+          cargo fmt --all --check
+          cargo test --locked --no-default-features --test it 'pack::'
+      - name: Test with the query normalization reverted
+        run: |
+          git restore --source=5bd76d0 -- src/pack/postings.rs
+          if cargo test --locked --no-default-features --test it multiline_bm25_queries_preserve_the_single_line_ranking > /tmp/mutation.log 2>&1; then
+            echo "Removing query normalization did not break the regression"
+            exit 1
+          fi
+          cat /tmp/mutation.log
+          grep -F 'test pack::multiline_bm25_queries_preserve_the_single_line_ranking ... FAILED' /tmp/mutation.log
+          grep -F 'assertion `left == right` failed' /tmp/mutation.log
